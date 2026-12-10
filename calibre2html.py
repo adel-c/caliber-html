@@ -23,6 +23,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import unicodedata
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -188,6 +189,70 @@ def read_library(library: Path) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# Dédoublonnage
+# --------------------------------------------------------------------------
+
+def _norm(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation : « L'Étranger » -> « l etranger »."""
+    text = unicodedata.normalize("NFKD", text or "")
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return " ".join(re.findall(r"[a-z0-9]+", text))
+
+
+def _book_key(b: dict) -> tuple:
+    # Mots du nom triés : « Dumas, Alexandre » == « Alexandre Dumas ».
+    authors = sorted(" ".join(sorted(_norm(a).split())) for a in b["authors"])
+    return (_norm(b["title"]), tuple(authors))
+
+
+def _quality(b: dict) -> tuple:
+    """Plus c'est grand, meilleur est l'exemplaire à garder."""
+    fmts = {f["format"] for f in b["formats"]}
+    return ("EPUB" in fmts,
+            bool(b["cover_src"] and b["cover_src"].is_file()),
+            len(b["description"]),
+            len(fmts),
+            -b["id"])
+
+
+def deduplicate(books: list[dict]) -> tuple[list[dict], int]:
+    """Fusionne les livres de même titre et mêmes auteurs.
+
+    On garde l'exemplaire qui a un EPUB (puis : couverture, description,
+    nombre de formats). Les formats qu'il n'a pas sont repris des doublons,
+    les métadonnées manquantes (série, tags, éditeur…) aussi.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for b in books:
+        groups.setdefault(_book_key(b), []).append(b)
+    result, removed = [], 0
+    for b in books:
+        group = groups.get(_book_key(b))
+        if not group or b is not group[0]:
+            continue  # déjà traité avec le premier du groupe
+        best = max(group, key=_quality)
+        others = sorted((x for x in group if x is not best),
+                        key=_quality, reverse=True)
+        have = {f["format"] for f in best["formats"]}
+        for o in others:
+            for f in o["formats"]:
+                if f["format"] not in have:
+                    best["formats"].append(f)
+                    have.add(f["format"])
+            for k in ("series", "series_index", "publisher", "rating", "year",
+                      "description", "cover_src"):
+                if not best[k] and o[k]:
+                    best[k] = o[k]
+            for k in ("tags", "languages"):
+                best[k] = best[k] + [v for v in o[k] if v not in best[k]]
+            best["identifiers"] = {**o["identifiers"], **best["identifiers"]}
+        best["formats"].sort(key=lambda f: f["format"])
+        removed += len(others)
+        result.append(best)
+    return result, removed
+
+
+# --------------------------------------------------------------------------
 # Génération du site
 # --------------------------------------------------------------------------
 
@@ -237,8 +302,13 @@ def _write_reader_data(src: Path, dest: Path) -> None:
     dest.write_text(f'epubData("{data}");\n', encoding="ascii")
 
 
-def build_site(library: Path, out: Path, title: str, mode: str) -> int:
+def build_site(library: Path, out: Path, title: str, mode: str,
+               dedup: bool = True) -> int:
     books = read_library(library)
+    if dedup:
+        books, removed = deduplicate(books)
+        if removed:
+            print(f"{removed} doublon(s) fusionné(s) (même titre et mêmes auteurs).")
     out.mkdir(parents=True, exist_ok=True)
 
     data = []
@@ -327,13 +397,17 @@ def main(argv=None) -> None:
                    help="copy (défaut, dossier autonome à partager), "
                         "hardlink (pas de place en plus, même disque) ou "
                         "symlink (usage sur la même machine uniquement)")
+    p.add_argument("--keep-duplicates", action="store_true",
+                   help="ne pas fusionner les livres de même titre et mêmes "
+                        "auteurs (par défaut ils sont fusionnés, en gardant "
+                        "l'exemplaire qui a un EPUB)")
     args = p.parse_args(argv)
 
     library = args.library.expanduser()
     out = args.output.expanduser()
     if out.resolve() == library.resolve():
         sys.exit("Erreur : le dossier de sortie ne peut pas être la bibliothèque.")
-    n = build_site(library, out, args.title, args.mode)
+    n = build_site(library, out, args.title, args.mode, dedup=not args.keep_duplicates)
     print(f"{n} livre(s) exporté(s) dans {out.resolve()}")
     print(f"Ouvrez {(out / 'index.html').resolve()} dans un navigateur.")
 

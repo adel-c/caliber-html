@@ -52,6 +52,9 @@ BOOKS = [
     ("Vingt ans après", "Alexandre Dumas", "Les Mousquetaires", 2, ["Classique"], ["MOBI"], False, None),
     ("L'Étranger", "Albert Camus", None, None, ["Roman"], ["EPUB", "AZW3"], True, '<p>Aujourd\'hui, maman est morte. <a href="javascript:x">x</a></p>'),
     ("Sans fichier", "Anonyme", None, None, [], [], False, None),
+    # Doublons (fusionnés par calibre2html.py, en gardant l'exemplaire EPUB)
+    ("Les trois mousquetaires", "Dumas, Alexandre", None, None, ["Aventure"], ["PDF"], False, None),
+    ("L'etranger", "Albert Camus", None, None, [], ["MOBI"], False, "<p>Doublon sans EPUB.</p>"),
 ]
 
 def main(root):

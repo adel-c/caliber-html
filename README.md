@@ -25,6 +25,8 @@ Le dossier `site/` est **autonome et 100 % statique** (page, couvertures, livres
 
 Relancer la commande met le site à jour (seuls les fichiers modifiés sont recopiés, les livres supprimés de Calibre sont retirés).
 
+**Doublons** : les livres qui ont le même titre et les mêmes auteurs (sans tenir compte des majuscules, accents, ponctuation, ni de l'ordre « Prénom Nom » / « Nom, Prénom ») sont fusionnés en un seul. On garde l'exemplaire qui a un **EPUB** (puis celui qui a une couverture, une description, le plus de formats) ; les formats qui lui manquent et ses métadonnées vides (série, tags, éditeur…) sont repris des doublons. La bibliothèque Calibre n'est pas modifiée. `--keep-duplicates` désactive la fusion.
+
 Options utiles :
 
 - `--mode hardlink` : n'occupe pas de place disque en plus (même disque que la bibliothèque) ;
