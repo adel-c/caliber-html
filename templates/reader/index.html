@@ -22,13 +22,10 @@
 </div>
 <div id="view"></div>
 <div id="msg">
-  <h2>Impossible d'ouvrir le livre directement</h2>
-  <p>Quand la page est ouverte comme simple fichier (adresse <code>file://</code>), le navigateur
-    interdit la lecture des EPUB. Deux solutions :</p>
-  <ul>
-    <li>choisir le fichier EPUB que vous venez de télécharger : <input type="file" id="pick" accept=".epub"></li>
-    <li>ou lancer <code>python3 serve.py</code> dans le dossier du site et ouvrir l'adresse indiquée.</li>
-  </ul>
+  <h2>Impossible d'ouvrir le livre</h2>
+  <p id="msg-detail">Le fichier du lecteur est introuvable.</p>
+  <p>Vous pouvez choisir le fichier EPUB que vous avez téléchargé :
+    <input type="file" id="pick" accept=".epub"></p>
 </div>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/epub.min.js"></script>
@@ -66,6 +63,7 @@
         });
       })(nav.toc, 0);
     });
+    book.opened.catch(fail);
     return book.opened;
   }
 
@@ -79,7 +77,10 @@
   document.getElementById("next").onclick = function () { rendition && rendition.next(); };
   document.getElementById("toc").onchange = function () { if (rendition && this.value) rendition.display(this.value); };
 
-  function fail() { document.getElementById("msg").style.display = "block"; }
+  function fail(err) {
+    if (err) document.getElementById("msg-detail").textContent = String(err);
+    document.getElementById("msg").style.display = "block";
+  }
   document.getElementById("pick").onchange = function () {
     var f = this.files[0];
     if (!f) return;
@@ -88,11 +89,18 @@
     r.readAsArrayBuffer(f);
   };
 
-  if (!url || location.protocol === "file:") return fail();
-  fetch(url).then(function (r) {
-    if (!r.ok) throw new Error(r.status);
-    return r.arrayBuffer();
-  }).then(open).catch(fail);
+  // Le livre est fourni par books/<id>/epub.js (généré par calibre2html.py),
+  // chargé via <script> : contrairement à fetch(), ça marche aussi en file://.
+  if (!url) return fail("Aucun livre indiqué.");
+  window.epubData = function (b64) {
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    open(bytes.buffer);
+  };
+  var s = document.createElement("script");
+  s.src = "../" + url; // le lecteur est dans reader/, les livres dans books/
+  s.onerror = function () { fail("Le fichier du lecteur est introuvable : " + url); };
+  document.body.appendChild(s);
 })();
 </script>
 </body>

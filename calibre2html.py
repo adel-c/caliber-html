@@ -15,6 +15,7 @@ Aucune dépendance : uniquement la bibliothèque standard de Python 3.8+.
 from __future__ import annotations
 
 import argparse
+import base64
 import html
 import json
 import os
@@ -220,6 +221,22 @@ def _place(src: Path, dest: Path, mode: str) -> None:
         shutil.copy2(src, dest)
 
 
+def _write_reader_data(src: Path, dest: Path) -> None:
+    """Enregistre l'EPUB sous forme de script JS (base64).
+
+    Un navigateur interdit de lire un fichier local via fetch() quand la page
+    est ouverte en file://, mais autorise <script src>. Le lecteur charge donc
+    ce script, qui lui passe le contenu de l'EPUB : ça marche partout, avec
+    ou sans serveur. Le bouton « Télécharger » reconstitue le fichier .epub
+    à partir de ce même script.
+    """
+    if dest.is_file() and dest.stat().st_mtime >= src.stat().st_mtime:
+        return  # déjà à jour
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    data = base64.b64encode(src.read_bytes()).decode("ascii")
+    dest.write_text(f'epubData("{data}");\n', encoding="ascii")
+
+
 def build_site(library: Path, out: Path, title: str, mode: str) -> int:
     books = read_library(library)
     out.mkdir(parents=True, exist_ok=True)
@@ -237,13 +254,27 @@ def build_site(library: Path, out: Path, title: str, mode: str) -> int:
             _place(b["cover_src"], out / folder / "cover.jpg", mode)
             entry["cover"] = _url(f"{folder}/cover.jpg")
         entry["formats"] = []
+        entry["reader"] = None
         for f in b["formats"]:
-            rel = f"{folder}/{base}.{f['format'].lower()}"
-            _place(f["src"], out / rel, mode)
+            ext = f["format"].lower()
+            rel = f"{folder}/{base}.{ext}"
+            if f["format"] == "EPUB":
+                # L'EPUB n'est stocké qu'une fois, en JS : il sert à la fois au
+                # lecteur et au téléchargement (reconstitué par le navigateur).
+                js = f"{folder}/epub.js"
+                _write_reader_data(f["src"], out / js)
+                if (out / rel).is_file() or (out / rel).is_symlink():
+                    (out / rel).unlink()  # copie laissée par une ancienne version
+                entry["reader"] = _url(js)
+                url, embedded = _url(js), True
+            else:
+                _place(f["src"], out / rel, mode)
+                url, embedded = _url(rel), False
             entry["formats"].append({
                 "format": f["format"],
-                "url": _url(rel),
-                "file": f"{base}.{f['format'].lower()}",
+                "url": url,
+                "embedded": embedded,
+                "file": f"{base}.{ext}",
                 "size": f["size"],
             })
         kindle = next((f["format"] for fmt in KINDLE_FORMATS
@@ -272,8 +303,12 @@ def build_site(library: Path, out: Path, title: str, mode: str) -> int:
     page = page.replace("{{JS}}", (TEMPLATES / "app.js").read_text(encoding="utf-8"))
     page = page.replace("{{DATA}}", payload)
     (out / "index.html").write_text(page, encoding="utf-8")
-    shutil.copy2(TEMPLATES / "reader.html", out / "reader.html")
-    shutil.copytree(TEMPLATES / "vendor", out / "vendor", dirs_exist_ok=True)
+    shutil.copytree(TEMPLATES / "reader", out / "reader", dirs_exist_ok=True)
+    # Anciennes versions : lecteur à la racine du site.
+    if (out / "reader.html").is_file():
+        (out / "reader.html").unlink()
+    if (out / "vendor").is_dir():
+        shutil.rmtree(out / "vendor")
     return len(data)
 
 
@@ -291,7 +326,7 @@ def main(argv=None) -> None:
                    default="copy",
                    help="copy (défaut, dossier autonome à partager), "
                         "hardlink (pas de place en plus, même disque) ou "
-                        "symlink (usage local / serveur uniquement)")
+                        "symlink (usage sur la même machine uniquement)")
     args = p.parse_args(argv)
 
     library = args.library.expanduser()
@@ -300,8 +335,7 @@ def main(argv=None) -> None:
         sys.exit("Erreur : le dossier de sortie ne peut pas être la bibliothèque.")
     n = build_site(library, out, args.title, args.mode)
     print(f"{n} livre(s) exporté(s) dans {out.resolve()}")
-    print(f"Ouvrez {(out / 'index.html').resolve()} dans un navigateur, "
-          f"ou lancez : python3 serve.py {out}")
+    print(f"Ouvrez {(out / 'index.html').resolve()} dans un navigateur.")
 
 
 if __name__ == "__main__":

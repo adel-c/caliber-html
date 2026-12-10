@@ -6,7 +6,6 @@
   var KINDLE_KEY = "calibre-html.kindle-email";
   var KINDLE_OK = ["EPUB", "PDF", "DOCX", "DOC", "RTF", "TXT", "HTML", "HTM"];
   var KINDLE_MAX = 50 * 1024 * 1024; // limite d'Amazon par e-mail
-  var server = { smtp: false };      // rempli par serve.py s'il est utilisé
 
   var $ = function (sel) { return document.querySelector(sel); };
   var esc = function (s) {
@@ -94,6 +93,41 @@
     if (card) openBook(+card.dataset.id);
   });
 
+  // ---------- téléchargement ----------
+  // Les EPUB ne sont stockés qu'en JS (books/<id>/epub.js, utilisé aussi par
+  // le lecteur) : on recharge ce script et on reconstitue le fichier .epub.
+  function dlLink(f, label) {
+    if (f.embedded) return '<a class="btn" href="#" data-js="' + esc(f.url) + '" data-file="' + esc(f.file) + '">' + label + "</a>";
+    return '<a class="btn" href="' + esc(f.url) + '" download="' + esc(f.file) + '">' + label + "</a>";
+  }
+
+  function downloadEmbedded(a) {
+    var label = a.textContent;
+    a.textContent = "⏳ Préparation…";
+    window.epubData = function (b64) {
+      var bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var url = URL.createObjectURL(new Blob([bytes], { type: "application/epub+zip" }));
+      var tmp = document.createElement("a");
+      tmp.href = url; tmp.download = a.dataset.file;
+      document.body.appendChild(tmp); tmp.click(); tmp.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      a.textContent = label;
+    };
+    var s = document.createElement("script");
+    s.src = a.dataset.js;
+    s.onload = s.onerror = function () { s.remove(); };
+    s.addEventListener("error", function () { a.textContent = "❌ Fichier introuvable"; });
+    document.body.appendChild(s);
+  }
+
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a[data-js]");
+    if (!a) return;
+    e.preventDefault();
+    downloadEmbedded(a);
+  });
+
   // ---------- fiche détaillée ----------
   function byId(id) { return BOOKS.filter(function (b) { return b.id === id; })[0]; }
 
@@ -114,9 +148,10 @@
 
     var formats = b.formats.map(function (f) {
       var readable = f.format === "EPUB" || f.format === "PDF" || f.format === "TXT" || f.format === "HTML" || f.format === "HTM";
-      var readUrl = f.format === "EPUB" ? "reader.html#" + encodeURIComponent(f.url) : f.url;
+      var readUrl = f.format === "EPUB" ? "reader/index.html#" + encodeURIComponent(b.reader || "") : f.url;
+      if (f.format === "EPUB" && !b.reader) readable = false;
       return '<div class="fmt-row"><span class="label">' + esc(f.format) + ' <span class="muted">' + size(f.size) + "</span></span>" +
-        '<a class="btn" href="' + esc(f.url) + '" download="' + esc(f.file) + '">⬇ Télécharger</a>' +
+        dlLink(f, "⬇ Télécharger") +
         (readable ? '<a class="btn ghost" href="' + esc(readUrl) + '" target="_blank" rel="noopener">📖 Lire</a>' : "") +
         "</div>";
     }).join("");
@@ -174,34 +209,7 @@
   function sendToKindle(b) {
     var f = b.formats.filter(function (x) { return x.format === b.kindle_format; })[0];
     var to = kindleEmail();
-    if (server.smtp) {
-      if (!to) return askKindleEmail(function () { sendToKindle(b); });
-      return sendViaServer(b, f, to);
-    }
     showKindleHelp(b, f, to);
-  }
-
-  function sendViaServer(b, f, to) {
-    var k = $("#kindle");
-    k.innerHTML = '<div class="dlg"><h2>Envoi vers Kindle…</h2><p>« ' + esc(b.title) + " » (" +
-      esc(f.format) + ", " + size(f.size) + ") vers <code>" + esc(to) + "</code></p></div>";
-    k.showModal();
-    fetch("api/send-to-kindle", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ book_id: b.id, format: f.format, to: to })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        k.innerHTML = '<form method="dialog" class="dlg">' + (res.ok
-          ? "<h2>✅ Envoyé !</h2><p>Le livre arrivera sur la Kindle dans quelques minutes. " +
-            "Si rien n'arrive, vérifiez que l'adresse d'expédition <code>" + esc(res.j.from || "") +
-            "</code> est bien autorisée dans les paramètres Amazon.</p>"
-          : "<h2>❌ Échec de l'envoi</h2><p>" + esc(res.j.error || "Erreur inconnue") + "</p>") +
-          '<div class="actions"><button>Fermer</button></div></form>';
-      })
-      .catch(function (err) {
-        k.innerHTML = '<form method="dialog" class="dlg"><h2>❌ Échec de l\'envoi</h2><p>' + esc(err) +
-          '</p><div class="actions"><button>Fermer</button></div></form>';
-      });
   }
 
   function showKindleHelp(b, f, to) {
@@ -214,7 +222,7 @@
       "<h2>Envoyer « " + esc(b.title) + " » sur Kindle</h2>" +
       '<p class="notice">Une page web ne peut pas envoyer d\'e-mail toute seule : il faut passer par l\'un des deux moyens ci-dessous (1 minute).</p>' +
       '<ol class="steps">' +
-      '<li><a class="btn" href="' + esc(f.url) + '" download="' + esc(f.file) + '">⬇ Télécharger le fichier ' + esc(f.format) + "</a> (" + size(f.size) + ")</li>" +
+      "<li>" + dlLink(f, "⬇ Télécharger le fichier " + esc(f.format)) + " (" + size(f.size) + ")</li>" +
       "<li><b>Le plus simple :</b> ouvrez <a href=\"https://www.amazon.fr/sendtokindle\" target=\"_blank\" rel=\"noopener\">amazon.fr/sendtokindle</a>, " +
       "connectez-vous et glissez-y le fichier.</li>" +
       "<li><b>Ou par e-mail :</b> " + (big ? "<em>(fichier trop gros pour un e-mail, utilisez plutôt le site ci-dessus)</em> " : "") +
@@ -228,12 +236,6 @@
     if (sk) sk.addEventListener("click", function () {
       k.close(); askKindleEmail(function () { sendToKindle(b); });
     });
-  }
-
-  // serve.py expose /api/config : si présent, l'envoi Kindle se fait en un clic.
-  if (location.protocol.indexOf("http") === 0) {
-    fetch("api/config").then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (c) { if (c) server = c; }).catch(function () {});
   }
 
   $("#footer").textContent = BOOKS.length + " livres · généré le " + LIB.generated + " depuis Calibre";
