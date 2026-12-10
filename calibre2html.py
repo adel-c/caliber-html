@@ -373,7 +373,9 @@ def build_site(library: Path, out: Path, title: str, mode: str,
     page = page.replace("{{JS}}", (TEMPLATES / "app.js").read_text(encoding="utf-8"))
     page = page.replace("{{DATA}}", payload)
     (out / "index.html").write_text(page, encoding="utf-8")
-    shutil.copytree(TEMPLATES / "reader", out / "reader", dirs_exist_ok=True)
+    if (out / "reader").is_dir():
+        shutil.rmtree(out / "reader")  # retire les fichiers d'anciennes versions
+    shutil.copytree(TEMPLATES / "reader", out / "reader")
     # Anciennes versions : lecteur à la racine du site.
     if (out / "reader.html").is_file():
         (out / "reader.html").unlink()

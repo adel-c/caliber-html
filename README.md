@@ -5,7 +5,7 @@ Transforme une bibliothèque [Calibre](https://calibre-ebook.com/) en **site web
 - grille de couvertures avec recherche (titre, auteur, série, tag, sans tenir compte des accents), filtres et tris ;
 - fiche de chaque livre : auteurs, série, tags, éditeur, année, langue, note, ISBN, description ;
 - **Télécharger** chaque format disponible (EPUB, PDF, MOBI, AZW3…) ;
-- **Lire** directement dans le navigateur (EPUB via un lecteur intégré, PDF/TXT/HTML par le navigateur) ;
+- **Lire** directement dans le navigateur (EPUB via un lecteur intégré : sommaire, progression, taille du texte, reprise à la dernière page lue ; PDF/TXT/HTML par le navigateur) ;
 - **Envoyer sur Kindle** (voir plus bas).
 
 Aucune dépendance : Python 3.8+ suffit. La base Calibre est ouverte en lecture seule, elle n'est jamais modifiée.
@@ -40,7 +40,9 @@ Une page HTML statique ne peut pas envoyer d'e-mail avec pièce jointe toute seu
 
 ## Lire les EPUB
 
-Le lecteur EPUB ([epub.js](https://github.com/futurepress/epub.js), inclus dans `reader/vendor/`) fonctionne hors ligne, **y compris quand `index.html` est ouvert comme simple fichier** (`file://`). Pour cela, chaque EPUB est enregistré **uniquement** sous la forme `books/<id>/epub.js` (le livre encodé en base64, environ 1,33 × sa taille) : le navigateur interdit de lire un fichier local avec `fetch()`, mais autorise le chargement d'un `<script>`. Le bouton « Télécharger » reconstitue le fichier `.epub` d'origine dans le navigateur. Les autres formats (PDF, MOBI…) sont copiés tels quels ; `--mode hardlink`/`symlink` ne s'applique donc pas aux EPUB.
+Le lecteur EPUB ([foliate-js](https://github.com/johnfactotum/foliate-js), inclus dans `reader/vendor/`) fonctionne hors ligne, **y compris quand `index.html` est ouvert comme simple fichier** (`file://`). Pour cela, chaque EPUB est enregistré **uniquement** sous la forme `books/<id>/epub.js` (le livre encodé en base64, environ 1,33 × sa taille) : le navigateur interdit de lire un fichier local avec `fetch()`, mais autorise le chargement d'un `<script>`. Le bouton « Télécharger » reconstitue le fichier `.epub` d'origine dans le navigateur. Les autres formats (PDF, MOBI…) sont copiés tels quels ; `--mode hardlink`/`symlink` ne s'applique donc pas aux EPUB.
+
+`reader/vendor/foliate.min.js` est foliate-js assemblé en **un seul script classique** (les modules ES ne se chargent pas en `file://` dans Chrome), avec seulement la partie EPUB, et quelques correctifs : chapitres chargés sans URL `blob:` (sinon Chrome affiche « Not allowed to load local resource » en `file://`), et protections contre des erreurs intermittentes de mise en page. Pour le reconstruire, voir `tools/build_foliate.mjs` et `tools/foliate_file_protocol.js`.
 
 ## Tester sans Calibre
 

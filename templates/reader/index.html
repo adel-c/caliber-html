@@ -1,93 +1,141 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" style="color-scheme: light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lecture</title>
 <style>
   html, body { margin: 0; height: 100%; font: 15px system-ui, sans-serif; background: #fbfaf7; color: #222; }
-  #bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e3e1dc; }
-  #bar .title { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  button, select { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; max-width: 40vw; }
-  #view { height: calc(100% - 52px); }
+  body { display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+  #top { border-bottom: 1px solid #e3e1dc; }
+  #bottom { border-top: 1px solid #e3e1dc; font-size: 13px; color: #666; }
+  .title { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button, select { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; color: inherit; cursor: pointer; }
+  select { max-width: 40vw; }
+  #progress { flex: 1; accent-color: #555; }
+  #view { flex: 1; min-height: 0; position: relative; }
+  foliate-view { display: block; width: 100%; height: 100%; }
   #msg { max-width: 560px; margin: 60px auto; padding: 0 20px; line-height: 1.5; display: none; }
 </style>
 </head>
 <body>
-<div id="bar">
+<div class="bar" id="top">
   <button id="prev" title="Page précédente (←)">◀</button>
-  <select id="toc"><option>Sommaire</option></select>
+  <select id="toc"><option value="">Sommaire</option></select>
   <span class="title" id="title"></span>
+  <button id="smaller" title="Texte plus petit">A−</button>
+  <button id="bigger" title="Texte plus grand">A+</button>
   <button id="next" title="Page suivante (→)">▶</button>
 </div>
 <div id="view"></div>
+<div class="bar" id="bottom">
+  <input type="range" id="progress" min="0" max="1" step="any" value="0" title="Progression">
+  <span id="percent"></span>
+</div>
 <div id="msg">
   <h2>Impossible d'ouvrir le livre</h2>
   <p id="msg-detail">Le fichier du lecteur est introuvable.</p>
   <p>Vous pouvez choisir le fichier EPUB que vous avez téléchargé :
     <input type="file" id="pick" accept=".epub"></p>
 </div>
-<script src="vendor/jszip.min.js"></script>
-<script src="vendor/epub.min.js"></script>
+<!-- foliate-js (https://github.com/johnfactotum/foliate-js), assemblé en un
+     seul script classique pour fonctionner aussi en file:// -->
+<script src="vendor/foliate.min.js"></script>
 <script>
 (function () {
+  var $ = function (id) { return document.getElementById(id); };
   var url = decodeURIComponent(location.hash.slice(1));
-  var rendition;
+  var posKey = "calibre-html.pos." + url;
+  var sizeKey = "calibre-html.font-size";
+  var view = null;
+  var fontSize = +(get(sizeKey) || 100);
 
-  function open(source) {
-    document.getElementById("msg").style.display = "none";
-    document.getElementById("view").innerHTML = "";
-    var book = ePub(source);
-    rendition = book.renderTo("view", { width: "100%", height: "100%", spread: "auto" });
-    var key = "calibre-html.pos." + url;
-    var saved = null;
-    try { saved = localStorage.getItem(key); } catch (e) {}
-    rendition.display(saved || undefined);
-    rendition.on("relocated", function (loc) {
-      try { localStorage.setItem(key, loc.start.cfi); } catch (e) {}
-    });
-    rendition.on("keyup", keys);
-    book.loaded.metadata.then(function (m) {
-      document.title = m.title;
-      document.getElementById("title").textContent = m.title + (m.creator ? " · " + m.creator : "");
-    });
-    book.loaded.navigation.then(function (nav) {
-      var sel = document.getElementById("toc");
-      (function add(items, depth) {
-        items.forEach(function (it) {
-          var o = document.createElement("option");
-          o.value = it.href;
-          o.textContent = new Array(depth + 1).join("  ") + it.label.trim();
-          sel.appendChild(o);
-          if (it.subitems) add(it.subitems, depth + 1);
-        });
-      })(nav.toc, 0);
-    });
-    book.opened.catch(fail);
-    return book.opened;
-  }
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* navigation privée */ } }
 
-  function keys(e) {
-    if (!rendition) return;
-    if (e.key === "ArrowLeft") rendition.prev();
-    if (e.key === "ArrowRight") rendition.next();
+  function css() {
+    // Toujours en clair : le thème sombre rendait certains EPUB illisibles.
+    return "html { color-scheme: light !important; font-size: " + fontSize + "% !important; }" +
+      "p, li, blockquote, dd { line-height: 1.5; hyphens: auto; widows: 2; orphans: 2; }" +
+      "pre { white-space: pre-wrap !important; }";
   }
-  document.addEventListener("keyup", keys);
-  document.getElementById("prev").onclick = function () { rendition && rendition.prev(); };
-  document.getElementById("next").onclick = function () { rendition && rendition.next(); };
-  document.getElementById("toc").onchange = function () { if (rendition && this.value) rendition.display(this.value); };
 
   function fail(err) {
-    if (err) document.getElementById("msg-detail").textContent = String(err);
-    document.getElementById("msg").style.display = "block";
+    if (err) $("msg-detail").textContent = String(err && err.message || err);
+    $("view").style.display = "none";
+    $("msg").style.display = "block";
   }
-  document.getElementById("pick").onchange = function () {
-    var f = this.files[0];
-    if (!f) return;
-    var r = new FileReader();
-    r.onload = function () { open(r.result); };
-    r.readAsArrayBuffer(f);
-  };
+
+  function onKey(e) {
+    if (!view) return;
+    if (e.key === "ArrowLeft" || e.key === "PageUp") view.goLeft();
+    if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") view.goRight();
+  }
+
+  function fillToc(items, depth) {
+    (items || []).forEach(function (it) {
+      var o = document.createElement("option");
+      o.value = it.href;
+      o.textContent = new Array(depth + 1).join("  ") + (it.label || "").trim();
+      $("toc").appendChild(o);
+      fillToc(it.subitems, depth + 1);
+    });
+  }
+
+  function open(file) {
+    $("msg").style.display = "none";
+    $("view").style.display = "";
+    $("view").innerHTML = "";
+    view = document.createElement("foliate-view");
+    $("view").appendChild(view);
+    view.addEventListener("load", function (e) {
+      e.detail.doc.addEventListener("keydown", onKey);
+    });
+    view.addEventListener("relocate", function (e) {
+      var d = e.detail;
+      if (d.cfi) set(posKey, d.cfi);
+      if (typeof d.fraction === "number") {
+        $("progress").value = d.fraction;
+        $("percent").textContent = Math.round(d.fraction * 100) + " %";
+      }
+      if (d.tocItem && d.tocItem.href) $("toc").value = d.tocItem.href;
+    });
+    return view.open(file).then(function () {
+      var book = view.book, m = book.metadata || {};
+      var title = typeof m.title === "string" ? m.title : "";
+      var authors = [].concat(m.author || []).map(function (a) {
+        return typeof a === "string" ? a : (a && a.name) || "";
+      }).filter(Boolean).join(", ");
+      if (title) document.title = title;
+      $("title").textContent = title + (authors ? " · " + authors : "");
+      $("progress").dir = book.dir || "ltr";
+      fillToc(book.toc, 0);
+      view.renderer.setStyles(css());
+      return view.init({ lastLocation: get(posKey) || undefined, showTextStart: false });
+    }).then(function () {
+      // Mise en page réglée une fois le chapitre chargé : avant, foliate-js
+      // tente de recalculer les colonnes sans document et lève une erreur.
+      view.renderer.setAttribute("max-column-count", "2");
+      view.renderer.setAttribute("margin", "32px");
+      view.renderer.setAttribute("gap", "6%");
+    }).catch(fail);
+  }
+
+  document.addEventListener("keydown", onKey);
+  $("prev").onclick = function () { view && view.goLeft(); };
+  $("next").onclick = function () { view && view.goRight(); };
+  $("toc").onchange = function () { if (view && this.value) view.goTo(this.value); };
+  $("progress").oninput = function () { view && view.goToFraction(+this.value); };
+  function resize(delta) {
+    fontSize = Math.min(200, Math.max(60, fontSize + delta));
+    set(sizeKey, fontSize);
+    if (view && view.renderer) view.renderer.setStyles(css());
+  }
+  $("smaller").onclick = function () { resize(-10); };
+  $("bigger").onclick = function () { resize(10); };
+
+  $("pick").onchange = function () { if (this.files[0]) open(this.files[0]); };
 
   // Le livre est fourni par books/<id>/epub.js (généré par calibre2html.py),
   // chargé via <script> : contrairement à fetch(), ça marche aussi en file://.
@@ -95,7 +143,7 @@
   window.epubData = function (b64) {
     var bin = atob(b64), bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    open(bytes.buffer);
+    open(new File([bytes], "livre.epub", { type: "application/epub+zip" }));
   };
   var s = document.createElement("script");
   s.src = "../" + url; // le lecteur est dans reader/, les livres dans books/
