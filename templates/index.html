@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+{{CSS}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <h1 id="site-title">{{TITLE}}</h1>
+    <button id="btn-settings" class="ghost" title="Adresse Kindle">📮 Kindle</button>
+  </div>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Rechercher un titre, un auteur, une série, un tag…" autocomplete="off">
+    <select id="f-author"><option value="">Tous les auteurs</option></select>
+    <select id="f-series"><option value="">Toutes les séries</option></select>
+    <select id="f-tag"><option value="">Tous les tags</option></select>
+    <select id="sort">
+      <option value="title">Tri : titre</option>
+      <option value="author">Tri : auteur</option>
+      <option value="series">Tri : série</option>
+      <option value="added">Tri : ajout récent</option>
+      <option value="year">Tri : année de parution</option>
+    </select>
+  </div>
+  <p id="count" class="muted"></p>
+</header>
+
+<main id="grid" class="grid"></main>
+
+<dialog id="detail"></dialog>
+<dialog id="kindle"></dialog>
+<dialog id="settings">
+  <form method="dialog" class="dlg">
+    <h2>Mon adresse Kindle</h2>
+    <p>Votre adresse « Envoyer vers Kindle » se trouve sur Amazon, dans
+      <em>Gérer votre contenu et vos appareils → Préférences → Paramètres des documents personnels</em>.
+      Elle ressemble à <code>prenom_xxxx@kindle.com</code>.</p>
+    <input id="kindle-email" type="email" placeholder="prenom_xxxx@kindle.com">
+    <p class="muted">Elle est enregistrée uniquement dans ce navigateur.</p>
+    <div class="actions">
+      <button value="cancel" class="ghost">Annuler</button>
+      <button id="save-kindle" value="ok">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<footer class="muted" id="footer"></footer>
+
+<script id="library-data" type="application/json">{{DATA}}</script>
+<script>
+{{JS}}
+</script>
+</body>
+</html>
